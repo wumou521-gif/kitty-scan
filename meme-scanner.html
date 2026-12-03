@@ -186,7 +186,7 @@
         <div><b>猎杀感知入场/止损 (v46)</b> 计划列升级：现价贴近庄家成本(−5%~+6%) → 标「进」现价即可；否则标<b>「等回踩」挂单价</b>（巨量底+3% / 现价−1.5×ATR / 成本上方，取最高可用）——不追现价，等庄家回踩建仓区再接。<b>止损</b> = 结构位（横盘下沿/成本下沿）vs <b>10日最深针尖+0.5%缓冲</b> 取更深者——VANA 这类插针率40%+的币，常规止损随便一根针就被扫，针尖外止损才扛得住猎杀；单笔风险&gt;20% 显示「仓位×系数」缩仓而非放宽止损。悬停「等回踩」价看挂单依据</div>
         <div><b>阴跌陷阱 + 霸榜失效 (v40)</b> 高分但 5日跌≥5% 或 近5日≥4阴 → 妖币分封顶 58 标「阴跌未止⚠等止跌」；高分(≥60)挂榜≥30分钟反跌&gt;5% → −12「高分失效」，价格收复自动重置——防"一晚上都在第一但越走越低"</div>
         <div><b>庄家成本 (±12)</b> 现价贴近筹码峰成本 +12（庄家还没拉）；浮盈巨大 −12（随时砸盘）；深度跌破 −8。窗口可选 1/5/7 日（短线）或 30/60/90 日，短窗口阈值自动收缩</div>
-        <div><b>主力方向 (大户持仓 ±6)</b> OI 四象限判方向：OI增+价涨=多头进场🟢、OI增+价跌=空头进场🔴、OI减+价涨=空头减仓🟡(轧空燃料)、OI减+价跌=多头减仓🔴(多杀多)；Gate 大户仓位多空比 24h +15% 且 OI 未降 → +6「大户加多」，−15% 且价涨 → 派发+6「上涨无主力」。悬停主力方向列看大户仓位比</div>
+        <div><b>主力方向 (大户持仓 ±6)</b> OI 四象限判方向：OI增+价涨=多头进场🟢、OI增+价跌=空头进场🔴、OI减+价涨=空头减仓🟡(轧空燃料)、OI减+价跌=多头减仓🔴(多杀多)；<b>v52 方向拉锯滞回：OI剧增而 24h 涨跌在 ±0.5% 内 → 判「OI剧增·方向拉锯」🟡 而非随过零翻转</b>——OI 数倍增而价格钉死 = 多空对赌盘（费率极端+单边爆仓佐证），撤销OI异动分+派发+15+追涨−8，等放量选向再动，防止分数在 100↔35 之间随窗口锯齿跳变；Gate 大户仓位多空比 24h +15% 且 OI 未降 → +6「大户加多」，−15% 且价涨 → 派发+6「上涨无主力」。悬停主力方向列看大户仓位比</div>
         <div><b>止盈（ATR 自适应分段）</b> 目标按作妖前科幅度给，但前科目标距现价 &gt;25% 时属"遥远套牢盘"（历史回测 60 天内收复率极低），改用 2.5×ATR 现实目标（下限8%）——避免"目标+100%实际到不了"的虚假RR。理由栏 ⚡ 标记已缩短，悬停"目"价看原目标</div>
       </div>
     </div>
@@ -254,7 +254,9 @@ function analyze(c, kl, oi) {
   const absOI = oi24 != null ? Math.abs(oi24) : 0;
   /* v41 滞回：|OI24|≥8% 才给明确方向；3~8% 临界带标「OI临界」；>100% 剧震提示标签可能翻转 */
   if (oi24 != null && absOI >= 8) {
-    if (oi24 > 0 && chg >= 0) { dir = "多头进场"; dirCls = "up"; }
+    /* v52 滞回：|chg|<0.5% 时 24h 涨跌在 0 附近抖动，四象限不该来回翻转——判「方向拉锯」 */
+    if (oi24 > 0 && Math.abs(chg) < 0.5) { dir = "OI剧增·方向拉锯"; dirCls = "gold"; }
+    else if (oi24 > 0 && chg >= 0) { dir = "多头进场"; dirCls = "up"; }
     else if (oi24 > 0) { dir = "空头进场"; dirCls = "down"; }
     else if (chg >= 0) { dir = "空头减仓"; dirCls = "gold"; }
     else { dir = "多头减仓"; dirCls = "down"; }
@@ -323,7 +325,8 @@ function analyze(c, kl, oi) {
   else if (volRatio >= 2 && !quiet) { s += 10; }
 
   /* OI 异动 15：持仓先增、价格未动/上涨 = 多头建仓。v43：空头进场(OI增+价跌)是反向信号，不给建仓分 */
-  if (oi24 != null && dir !== "空头进场") {
+  /* v52：方向拉锯(OI剧增而价滞)与空头进场同理——对赌盘不构成"悄悄建仓"，不给OI异动分 */
+  if (oi24 != null && dir !== "空头进场" && dir !== "OI剧增·方向拉锯") {
     const ac = Math.abs(chg || 0);
     if (oi24 >= 150) { s += 4; why.push(`OI+${oi24.toFixed(0)}%过热⚠`); }
     else if (oi24 >= 30) {
@@ -427,6 +430,7 @@ function analyze(c, kl, oi) {
   }
   /* v43 空头进场否决：OI增+价跌=新资金开空，派发+20→妖币分封顶35（原来+14扣15后仍剩85） */
   if (dir === "空头进场") { dist += 20; distWhy.push(`空头进场·OI+${oi24.toFixed(0)}%价跌${chg.toFixed(1)}%·新资金开空⚠`); }
+  else if (dir === "OI剧增·方向拉锯") { dist += 15; distWhy.push(`OI+${oi24.toFixed(0)}%价滞(24h${chg >= 0 ? "+" : ""}${chg.toFixed(1)}%)·多空对赌拉锯⚠等方向`); }
   else if (oi24 != null && oi24 > 0 && chg < -3) { dist += 14; distWhy.push(`OI+${oi24.toFixed(0)}%却跌${chg.toFixed(1)}%·借流动性出货`); }
   else if (topPosChg != null && topPosChg <= -15 && chg > 0) { dist += 6; distWhy.push(`大户减多${topPosChg.toFixed(0)}%·上涨无主力`); }
   else if (oi24 != null && Math.abs(oi24) < 10 && chg < -5) { dist += 8; distWhy.push("OI滞留价跌·派发中"); }
@@ -500,6 +504,7 @@ function analyze(c, kl, oi) {
     else if (volRatio < 0.8 && chg > 0) { mscore -= 10; mwhy.push("无量空涨⚠"); }
     if (oi24 != null) {
       if (dir === "空头进场") { mscore -= 12; mwhy.push("空头进场·追涨分否决"); }
+      else if (dir === "OI剧增·方向拉锯") { mscore -= 8; mwhy.push("OI剧增价滞·对赌拉锯·等方向再追"); }
       else if (oi24 >= 30 && chg > 0) { mscore += 15; mwhy.push(`OI+${oi24.toFixed(0)}%资金推动`); }
       else if (oi24 > 0) { mscore += 8; }
       else if (huntShort) { mscore += 10; mwhy.push("轧空收割·空头爆仓激增·散户空头拥挤"); }
